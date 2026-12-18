@@ -1,0 +1,73 @@
+name: yambda-course
+x-env: &env
+  CLICKHOUSE_URL: http://clickhouse:8123
+  CLICKHOUSE_USER: research
+  CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run ./run create-env}
+  MINIO_ENDPOINT: minio:9000
+  MINIO_ROOT_USER: research-s3
+  MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run ./run create-env}
+  WAREHOUSE_PATH: /work
+  YAMBDA_GIT_REVISION: ${YAMBDA_GIT_REVISION:-unknown}
+  HOME: /tmp
+  YAMBA_MODE: ${YAMBA_MODE:-smoke}
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:25.8.12.129
+    environment:
+      CLICKHOUSE_USER: research
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?Run ./run create-env}
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+    volumes:
+      - ch-data:/var/lib/clickhouse
+      - ./clickhouse-tuning.xml:/etc/clickhouse-server/config.d/course.xml:ro
+    networks: [warehouse]
+    cpus: 1.5
+    mem_limit: 2600m
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user research --password \"$$CLICKHOUSE_PASSWORD\" --query 'SELECT 1' > /dev/null"]
+      interval: 5s
+      timeout: 4s
+      retries: 25
+  minio:
+    image: quay.io/minio/minio:RELEASE.2025-04-22T22-12-26Z
+    command: ["server", "/data", "--console-address", ":9001"]
+    environment:
+      MINIO_ROOT_USER: research-s3
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?Run ./run create-env}
+      MINIO_BROWSER: "off"
+    volumes: [minio-data:/data]
+    networks: [warehouse]
+    cpus: 0.6
+    mem_limit: 512m
+  pipeline:
+    build:
+      context: .
+      args:
+        APP_UID: "${YAMBA_UID:-1000}"
+        APP_GID: "${YAMBA_GID:-1000}"
+    user: "${YAMBA_UID:-1000}:${YAMBA_GID:-1000}"
+    read_only: true
+    tmpfs: ["/tmp:size=128m"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: ["ALL"]
+    environment: *env
+    init: true
+    cpus: 2.0
+    mem_limit: 1600m
+    command: ["warehouse.py", "load"]
+    volumes: [./state:/work]
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      minio:
+        condition: service_started
+    networks: [warehouse, download]
+    profiles: ["job"]
+
+networks:
+  warehouse:
+    internal: true
+  download: {}
+volumes:
+  ch-data: {}
+  minio-data: {}

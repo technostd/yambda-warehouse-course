@@ -1,0 +1,10 @@
+{
+  "repository": "yandex/yambda",
+  "revision": "4dcfdd370180347ac75f6ece07d76cac196e3da4",
+  "path": "flat/50m/multi_event.parquet",
+  "bytes": 384465869,
+  "sha256": "b92f6c97277a554c8a7d6cfea900eca51639fd53a3e6c4fa58b82e35fd35804d",
+  "license": "Apache-2.0",
+  "citation": "https://arxiv.org/abs/2505.22238",
+  "rows": 47790449
+}

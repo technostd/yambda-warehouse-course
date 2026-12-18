@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.cache/
+local-tools/
+volumes/
+state/
+results/
+__pycache__/
+*.pyc
+*.parquet
+*.parquet.*
+*.part
+*.log
+*.db
+*.sqlite*
+*.pem

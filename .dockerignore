@@ -1,0 +1,11 @@
+.git
+.env*
+.cache
+local-tools
+state
+results
+volumes
+__pycache__
+*.parquet
+*.part
+*.log

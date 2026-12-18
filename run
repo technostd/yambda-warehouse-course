@@ -1,0 +1,47 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+umask 077
+action="${1:-smoke}"
+case "$action" in
+create-env|smoke|full|bench-smoke|bench-full|stop|status) ;;
+*) echo "Usage: ./run smoke | full | bench-smoke | bench-full | status | stop | create-env" >&2; exit 2 ;;
+esac
+create_env(){
+ if [ ! -e .env ]; then
+  (set -C; {
+   printf 'YAMBA_UID=%s\nYAMBA_GID=%s\n' "$(id -u)" "$(id -g)"
+   printf 'CLICKHOUSE_PASSWORD='; od -An -v -N24 -tx1 /dev/urandom | tr -d ' \n'; printf '\n'
+   printf 'MINIO_ROOT_PASSWORD='; od -An -v -N24 -tx1 /dev/urandom | tr -d ' \n'; printf '\n'
+  } > .env)
+ fi
+}
+create_env
+[ "$action" != create-env ] || exit 0
+docker compose version >/dev/null
+YAMBDA_GIT_REVISION=$(git rev-parse --verify HEAD 2>/dev/null) || YAMBDA_GIT_REVISION=unknown
+export YAMBDA_GIT_REVISION
+if [ "$action" = stop ]; then docker compose stop; exit; fi
+if [ "$action" = status ]; then docker compose ps --all; exit; fi
+mkdir -p state/results
+case "$action" in
+full|bench-full)
+ kb=$(df -Pk . | awk 'END {print $4}')
+ mem=$(awk '$1=="MemAvailable:" {print $2}' /proc/meminfo)
+ [ "$kb" -ge 8388608 ] || { echo "Для полного прогона требуется минимум 8 GiB свободного места под 50M и промежуточные слои." >&2; exit 1; }
+ [ "$mem" -ge 5242880 ] || { echo "Мало свободной RAM (MemAvailable < 5 GiB). Дождитесь завершения CI и повторите." >&2; exit 1; }
+ echo "Preflight: available_disk_KiB=$kb available_mem_KiB=$mem"
+ ;;
+esac
+docker compose build pipeline
+docker compose up -d clickhouse minio
+case "$action" in
+smoke|full)
+ YAMBA_MODE=$action docker compose run --rm pipeline warehouse.py load
+ YAMBA_MODE=$action docker compose run --rm pipeline warehouse.py load --require-skip
+ YAMBA_MODE=$action docker compose run --rm pipeline warehouse.py bench
+ printf 'Готово: yambda.mart_%s; результаты: state/results/%s-*\n' "$action" "$action"
+ ;;
+bench-smoke|bench-full)
+ YAMBA_MODE=${action#bench-} docker compose run --rm pipeline warehouse.py bench ;;
+esac
